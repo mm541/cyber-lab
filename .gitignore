@@ -1,0 +1,23 @@
+# WireGuard keys and peer configs – NEVER commit these
+core-network/config/*
+!core-network/config/.gitkeep
+
+# env files with real values
+.env
+**/.env
+
+# CTFd database and secrets
+ctf-platform/data/
+ctf-platform/logs/
+
+# Challenge flag files (keep solutions private)
+challenge-builder/**/solve.*
+challenge-builder/**/solution.*
+flag-server/flags.json
+
+# macOS / editor cruft
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~

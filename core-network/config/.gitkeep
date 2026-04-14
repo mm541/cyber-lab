@@ -1,0 +1,2 @@
+# WireGuard peer configs are written here at runtime by the linuxserver/wireguard container.
+# Do NOT commit the contents of this directory — add config/* to .gitignore.

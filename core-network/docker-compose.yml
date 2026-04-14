@@ -1,0 +1,107 @@
+---
+# =============================================================================
+#  CYBER-LAB :: core-network
+#  Role   : Isolated backbone network + WireGuard VPN gateway
+#  Network: lab_bridge  (custom isolated bridge, no external routing)
+#  Attach any other stack to this network via `external: true` to give it
+#  VPN-level access without rebuilding this compose file.
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# NETWORKS
+# ---------------------------------------------------------------------------
+networks:
+  lab_bridge:
+    name: lab_bridge          # deterministic global name other stacks can reference
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: lab_bridge   # kernel bridge name
+    ipam:
+      driver: default
+      config:
+        - subnet: 172.20.0.0/24   # dedicated /24 – no conflict with host LAN
+          gateway: 172.20.0.1
+    internal: false             # set true to cut internet access from this net
+
+# ---------------------------------------------------------------------------
+# SERVICES
+# ---------------------------------------------------------------------------
+services:
+
+  # --------------------------------------------------------------------------
+  # WireGuard VPN Gateway
+  # Image   : linuxserver/wireguard (auto-updated via 'latest' tag)
+  # Purpose : Provides an encrypted tunnel for all lab traffic.
+  #           Peer configs are written to ./config and can be imported into
+  #           any attacking/pivot machine.
+  # --------------------------------------------------------------------------
+  wireguard:
+    image: linuxserver/wireguard:latest
+    container_name: lab_wireguard
+    restart: unless-stopped
+
+    # -- Kernel capabilities required by WireGuard --
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+      net.ipv4.ip_forward: "1"
+      net.ipv6.conf.all.disable_ipv6: "1"   # disable IPv6 inside container
+
+    environment:
+      # linuxserver.io standard env vars
+      PUID: "1000"
+      PGID: "1000"
+      TZ: "Asia/Kolkata"
+
+      # WireGuard-specific settings
+      SERVERURL: "auto"          # auto-detect public IP; replace with domain/IP for prod
+      SERVERPORT: "51820"
+      PEERS: "5"                 # number of client configs to pre-generate (scale freely)
+      PEERDNS: "auto"
+      INTERNAL_SUBNET: "10.13.13.0/24"   # VPN internal address space
+      ALLOWEDIPS: "0.0.0.0/0"            # route all traffic through VPN for connected peers
+      LOG_CONFS: "true"                  # print peer QR codes to container logs
+      # -----------------------------------------------------------------------
+      # PORTABILITY: userspace WireGuard (boringtun) - works on:
+      #   - Docker Desktop (macOS / Windows)
+      #   - Cloud VMs that block SYS_MODULE (GCP, restricted AWS types)
+      #   - Any kernel < 5.6 that lacks the built-in wireguard module
+      # On Linux kernel ≥ 5.6 with the wg module available, the container will
+      # automatically prefer the faster in-kernel implementation instead.
+      WG_USERSPACE: "true"
+
+    volumes:
+      # Peer configs, server keys, wg0.conf – all persisted here
+      - ./config:/config
+      # Kernel modules (needed by linuxserver image on some hosts)
+      - /lib/modules:/lib/modules:ro
+
+    ports:
+      # UDP 51820 on host → WireGuard listener inside the container
+      - "51820:51820/udp"
+
+    networks:
+      lab_bridge:
+        ipv4_address: 172.20.0.2   # static IP so other services always find the VPN
+
+# ---------------------------------------------------------------------------
+# HOW TO EXTEND THIS STACK
+# ---------------------------------------------------------------------------
+# To attach a service from another compose project to lab_bridge, add:
+#
+#   networks:
+#     lab_bridge:
+#       external: true
+#
+# at the top of that project's docker-compose.yml and reference it from the
+# service:
+#
+#   services:
+#     my_target:
+#       networks:
+#         - lab_bridge
+#
+# This keeps each module (attack-box, targets-web, targets-ad) fully decoupled.
+# ---------------------------------------------------------------------------
